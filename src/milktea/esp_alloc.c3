@@ -31,6 +31,7 @@ sz esp32_heap_used @local;
 SimpleHeapAllocator esp32_heap_allocator @local;
 
 extern fn void esp32_alloc_log(int size, int used_before, int cap);
+extern fn void esp32_dbg2(char* tag, iptr a, iptr b);
 
 fn char[]? esp32_block_alloc(sz size) @local
 {
@@ -70,12 +71,14 @@ fn void esp32_mem_activate() @export("esp32_mem_activate")
 	// see the esp32_heap_allocator declaration). Called both from the C-side
 	// boot constructor and from every task's c3_tls_new(), before any C3
 	// allocation on that context.
+	esp32_dbg2("activate &heap/alloc_fn", (iptr)&esp32_heap_allocator, (iptr)(void*)esp32_heap_allocator.alloc_fn);
 	if (esp32_heap_allocator.alloc_fn == null) {
 		esp32_heap_allocator.alloc_fn = &esp32_block_alloc;
 		esp32_heap_allocator.free_list = null;
 	}
 	temp_base_allocator = &esp32_heap_allocator;
 	thread_allocator = &esp32_heap_allocator;
+	esp32_dbg2("activate done &ta/alloc_fn", (iptr)&thread_allocator, (iptr)(void*)esp32_heap_allocator.alloc_fn);
 	// auto_create_temp is also tlocal, and defaults to false in every
 	// task's fresh TLS block (the boot-time-only allow_implicit_temp_
 	// allocator_on_load_thread() @init constructor set it true just for
