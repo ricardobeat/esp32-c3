@@ -538,10 +538,24 @@ echo in `esp32_write`.
    small and self-contained (`src/compiler/target.c`, `target_setup_riscv_abi()`); it
    just needs a proper PR/issue write-up referencing the LLVM RISC-V target-feature
    mechanism and the specific TLS-clobber symptom that surfaced it.
-4. Re-verify the whole recipe on the actual target board (ESP32-C5 / CYD) — everything
-   above was developed and verified on the bare ESP32-C3 debug board. The C5 needs the
-   parallel memory-region name (`sram_seg` vs `dram0_0_seg` in the linker script) and
-   otherwise the same patched-`c3c` + whole-archive + TLS-bootstrap recipe.
+4. ~~Re-verify the whole recipe on the actual target board (ESP32-C5 / CYD).~~ **Done** —
+   `counter.c3` renders correctly on the real ESP32-C5. Specifics that mattered:
+   - **Linker script (`got_plt_fix_c5.ld`)**: the C5 has a single unified RWX `sram_seg`
+     (`org=0x40800000, len=0x4084E5A0-0x40800000`), not the C3's split `dram0_0_seg`. Use
+     the *self-contained* MEMORY-block pattern (declare `sram_seg` with identical org/len),
+     NOT a cross-script reference to the region by name — the latter produced a
+     silently-mislinked "phantom region." **Verify with `readelf -S`**: `.got`/`.got.plt`
+     must have VMAs inside `[0x40800000, 0x4084E5A0)` and nonzero size (`build.sh` now
+     prints this automatically as step 3b). Confirmed at `0x4080d180`/`0x4080d188`.
+   - **FQBN** `esp32:esp32:esp32c5` (arduino-esp32 core 3.3.7).
+   - **Upload baud**: force `--upload-property upload.speed=115200`; the default 921600
+     makes the chip stop responding mid-flash on this USB-UART bridge.
+   - **Serial**: unlike the C3's native USB-CDC, the C5 CYD is a USB-UART bridge, so
+     `esp_rom_printf` and Arduino `Serial` share UART0 — Bug 11's endpoint split does not
+     recur; the `loop()`-drained frame appears directly on the same port.
+   - Harmless boot warning: `MSPI Timing: Failed to allocate dummy cacheline for PSRAM` —
+     the CYD-C5 config expects PSRAM; does not affect the PoC.
+   - Build/flash: `./build.sh c5 flash`.
 5. Consider whether the "reopen a stdlib module from your own file" pattern used
    throughout (`esp_alloc.c3`, `esp_panic.c3`) is worth writing up as a general C3
    platform-porting technique, independent of this specific ESP32 project — it's the

@@ -76,6 +76,13 @@ static void c3_tls_init(void) {
     memcpy(c3_tls_block, _thread_local_data_start, tdata_size);
     memset(c3_tls_block + tdata_size, 0, tbss_size);
     c3_tls_activate();
+    // Bring the C3 heap allocator up for the boot context NOW (constructor
+    // priority 1, before libmilktea.a's own @init / .c3_dynamic_register
+    // constructors run). Those can allocate while registering @dynamic
+    // methods; if they run before the allocator's alloc_fn/thread_allocator
+    // are assigned, the first allocation faults. esp32_mem_activate() does
+    // all of that assignment at runtime (safe under --reloc=none).
+    esp32_mem_activate();
 
     void *tp_readback;
     __asm__ volatile("mv %0, tp" : "=r"(tp_readback));

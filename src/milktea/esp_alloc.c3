@@ -20,6 +20,14 @@ const sz ESP32_HEAP_SIZE = 160 * mem::KB;
 char[ESP32_HEAP_SIZE] esp32_heap_buffer @local;
 sz esp32_heap_used @local;
 
+// NOTE: do NOT try to preset alloc_fn via a static initializer
+// (`= { .alloc_fn = &esp32_block_alloc }`): this is compiled with
+// --reloc=none, so the function-pointer relocation in .data never gets
+// fixed up and alloc_fn ends up pointing at garbage (calling it returns a
+// bogus block pointer -> load-access fault deep in simple_alloc_alloc).
+// alloc_fn must be assigned at RUNTIME (a store the code materializes), done
+// in esp32_mem_activate(), which the C-side constructor invokes for the boot
+// context before any allocating C3 @init/dynamic-register ctor runs.
 SimpleHeapAllocator esp32_heap_allocator @local;
 
 extern fn void esp32_alloc_log(int size, int used_before, int cap);
@@ -57,6 +65,16 @@ fn void esp32_mem_init() @init(1) @private
 // code that allocates.
 fn void esp32_mem_activate() @export("esp32_mem_activate")
 {
+	// Idempotently (re)initialize the shared, non-tlocal heap allocator at
+	// runtime — safe under --reloc=none (a static-initializer form is NOT,
+	// see the esp32_heap_allocator declaration). Called both from the C-side
+	// boot constructor and from every task's c3_tls_new(), before any C3
+	// allocation on that context.
+	if (esp32_heap_allocator.alloc_fn == null) {
+		esp32_heap_allocator.alloc_fn = &esp32_block_alloc;
+		esp32_heap_allocator.free_list = null;
+	}
+	temp_base_allocator = &esp32_heap_allocator;
 	thread_allocator = &esp32_heap_allocator;
 	// auto_create_temp is also tlocal, and defaults to false in every
 	// task's fresh TLS block (the boot-time-only allow_implicit_temp_
